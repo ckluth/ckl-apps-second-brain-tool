@@ -1,4 +1,5 @@
 using CKL.Apps.SecondBrainTool.Commands;
+using CKL.Apps.SecondBrainTool.Environment;
 using CKL.Apps.SecondBrainTool.Menu;
 using CKL.Libs.ResultPattern;
 
@@ -12,6 +13,13 @@ internal static class Program
         var currentLine = args.Length > 1 ? args[1] : "";
         var selectedText = args.Length > 2 ? args[2] : "";
 
+        var environment = ValidateEnvironment(sourceFilePath);
+        if (!environment.Succeeded)
+        {
+            Console.Error.WriteLine(environment.ErrorMessage);
+            return 1;
+        }
+
         PrintArguments(sourceFilePath, currentLine, selectedText);
 
         var commands = BuildCommands();
@@ -24,12 +32,31 @@ internal static class Program
             return 0;
         }
 
-        return RunCommand(command, sourceFilePath, currentLine, selectedText);
+        var exitCode = RunCommand(command, sourceFilePath, currentLine, selectedText);
+        Pause();
+        return exitCode;
+    }
+
+    private static Result<(string RootPath, string TemplatesPath)> ValidateEnvironment(string sourceFilePath)
+    {
+        var rootResult = RootResolver.Resolve(sourceFilePath);
+        if (!rootResult.Succeeded)
+        {
+            return rootResult.ToResult<(string RootPath, string TemplatesPath)>();
+        }
+
+        var templatesResult = TemplatesResolver.Resolve(rootResult.Value);
+        if (!templatesResult.Succeeded)
+        {
+            return templatesResult.ToResult<(string RootPath, string TemplatesPath)>();
+        }
+
+        return (rootResult.Value, templatesResult.Value);
     }
 
     private static IReadOnlyList<MenuCommand> BuildCommands() =>
     [
-        new MenuCommand(1, "Echo", EchoCommand.Execute),
+        new MenuCommand(1, "Create new bucket", CreateNewBucketCommand.Execute),
     ];
 
     private static int RunCommand(MenuCommand command, string sourceFilePath, string currentLine, string selectedText)
@@ -74,5 +101,21 @@ internal static class Program
         Console.ForegroundColor = ConsoleColor.Cyan;
         Console.WriteLine(text);
         Console.ForegroundColor = previous;
+    }
+
+    private static void Pause()
+    {
+        // Keeps the console window open after a dispatched command runs (e.g. when launched from
+        // Visual Studio External Tools, which closes the window the instant the process exits) —
+        // mirroring mark-flow.cs's Pause(). Skipped when input is redirected so tests/scripts don't
+        // block waiting for a key that will never come.
+        if (Console.IsInputRedirected)
+        {
+            return;
+        }
+
+        Console.WriteLine();
+        Console.Write("[PRESS ANY KEY FOR EXIT]");
+        Console.ReadKey(intercept: true);
     }
 }

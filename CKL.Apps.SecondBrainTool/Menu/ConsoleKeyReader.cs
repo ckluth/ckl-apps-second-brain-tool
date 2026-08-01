@@ -21,11 +21,29 @@ public static class ConsoleKeyReader
     private static ConsoleKeyInfo ReadRedirectedKey()
     {
         var c = Console.Read();
+        ConsumeTrailingNewline();
+
         return c switch
         {
             27 => new ConsoleKeyInfo('\x1b', ConsoleKey.Escape, false, false, false),
             >= '0' and <= '9' => new ConsoleKeyInfo((char)c, ConsoleKey.D0 + (c - '0'), false, false, false),
             _ => new ConsoleKeyInfo(c < 0 ? '\0' : (char)c, ConsoleKey.NoName, false, false, false),
         };
+    }
+
+    // A piped "1\n" (or "1\r\n") leaves the newline unread after the single-character key read
+    // above; without discarding it, a subsequent redirected LineEditor.ReadLine() would read that
+    // leftover empty line instead of the caller's next piped line.
+    private static void ConsumeTrailingNewline()
+    {
+        if (Console.In.Peek() == '\r')
+        {
+            Console.Read();
+        }
+
+        if (Console.In.Peek() == '\n')
+        {
+            Console.Read();
+        }
     }
 }

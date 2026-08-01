@@ -2,7 +2,8 @@
 
 Requirements for the second-brain command dispatcher. IDs are stable and never
 reused; a changed requirement is edited in place.
-Provenance: [ckl-builder ADR-0033](https://github.com/ckluth/ckl-builder/blob/main/docs/decisions/0033-ckl-apps-second-brain-tool.md).
+Provenance: [ckl-builder ADR-0033](https://github.com/ckluth/ckl-builder/blob/main/docs/decisions/0033-ckl-apps-second-brain-tool.md),
+[ckl-builder ADR-0034](https://github.com/ckluth/ckl-builder/blob/main/docs/decisions/0034-second-brain-buckets.md).
 
 ### R-01: Fixed three-argument invocation contract
 The tool must always be invoked with exactly three positional arguments, in
@@ -26,7 +27,36 @@ testable/scriptable non-interactively.
 Every command must report its outcome via `Result`/`Result<TValue>` from
 `CKL.Libs.ResultPattern`, never by throwing across the command boundary.
 
-### R-06: `echo` command
-The tool must provide an `echo` command that prints `source-file-path`,
-`currentLine`, and `selectedText` to the console and returns
-`Result.Success`.
+### R-06: `echo` command (retired)
+Retired 2026-08-01 — the `echo` stub command was removed per
+[ckl-builder ADR-0034](https://github.com/ckluth/ckl-builder/blob/main/docs/decisions/0034-second-brain-buckets.md);
+its first real replacement command is `create-new-bucket`.
+
+### R-07: Root-folder validation
+Before any command runs, the tool must reject `source-file-path` with an
+error when it does not resolve inside an ancestor folder literally named
+`root`.
+
+### R-08: Templates-folder validation
+Before any command runs, the tool must reject with an error when a sibling
+`templates` folder does not exist next to `root`.
+
+### R-09: Bucket concept
+Every subfolder under `root` is a bucket; buckets may nest to any depth;
+every bucket must contain an `index.md`.
+
+### R-10: `create-new-bucket` target resolution
+`create-new-bucket` must create the new bucket as a subfolder of `root` when
+`source-file-path` resolves directly inside `root`; otherwise it must create
+it as a sub-bucket of the bucket `source-file-path` already lives in.
+
+### R-11: `create-new-bucket` interactive naming
+`create-new-bucket` must prompt interactively for the new bucket's folder
+name, pre-filled with a default `new-bucket-NN` name using the next free
+number when that default is already taken by a sibling bucket. Cancelling
+(Escape) must be a no-op success, creating nothing.
+
+### R-12: `create-new-bucket` index.md creation from template
+`create-new-bucket` must create the new bucket's `index.md` by copying
+`templates\index.template.md`, replacing the current date (`<YYYY-MM-DD>`)
+and the bucket name (`<bucket-name>`) placeholders in its content.
