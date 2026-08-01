@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="CKL.Apps.SecondBrainTool/CKL.Apps.SecondBrainTool.csproj" />
+  <Project Path="CKL.Apps.SecondBrainTool.Tests/CKL.Apps.SecondBrainTool.Tests.csproj" />
+</Solution>
