@@ -8,6 +8,22 @@ and this project aims to adhere to
 
 ## [Unreleased]
 
+### Added
+
+- `create-new-bucket` now lets the user pick the bucket's target folder
+  (any folder under `root`, root itself included) from an interactive
+  **tree** picker — arrow-key navigation into and out of nested buckets, a
+  letter-key jump, and a redirected-input fallback — via a new reusable
+  `FolderTreeSelector` (replacing the earlier flat `StringSelector`-based
+  list, which stopped being practicable once `root` holds many nested
+  buckets) and a `TargetFolderCollector`/`FolderNode` tree in place of the
+  earlier flat folder list. `TargetFolderCollector` also skips `.vs`/`ref`
+  folders entirely (neither listed nor descended into) and tolerates a
+  folder it can no longer list (access denied, or removed mid-scan) instead
+  of failing the whole scan. The folder previously inferred from
+  `source-file-path` is still only the preselected default, not the final
+  target.
+
 ## [1.0.0]
 
 ### Added

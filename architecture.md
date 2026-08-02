@@ -56,11 +56,15 @@ CKL.Apps.SecondBrainTool/
     TemplatesResolver.cs
     BucketParentResolver.cs
     DefaultBucketNameGenerator.cs
+    TargetFolderCollector.cs
+    FolderNode.cs
   Menu/                    reusable dispatch/console-I-O plumbing (see below)
     ConsoleKeyReader.cs
     MenuDispatcher.cs
     MenuCommand.cs
     LineEditor.cs
+    StringSelector.cs
+    FolderTreeSelector.cs
   Contracts/               one companion interface per public static class
                            above and per command, `static abstract` members,
                            mirrored 1:1 (see "Interfaces as contracts" below)
@@ -70,12 +74,17 @@ CKL.Apps.SecondBrainTool/
 CKL.Apps.SecondBrainTool.Tests/   NUnit tests, one file per class under test
 ```
 
-Every class under `Environment/`, `Menu/` (aside from the plain-data
-`MenuCommand` record), and `Commands/` has a matching interface under
-`Contracts/` — e.g. `Environment/RootResolver.cs` implements
-`Contracts/IRootResolver.cs`. This mapping is exact and always current: when
-this doc and the actual folder contents ever disagree, the folder is
-authoritative — fix this doc.
+Every class under `Environment/` and `Commands/` has a matching interface
+under `Contracts/` — e.g. `Environment/RootResolver.cs` implements
+`Contracts/IRootResolver.cs`. `Menu/` classes (aside from the plain-data
+`MenuCommand` record) are plain `static class`es with no `Contracts/`
+counterpart — they are stateless console-I/O/dispatch helpers, not consumed
+through the `static abstract`-interface pattern. `FolderNode` (under
+`Environment/`) is likewise a plain-data `record` with no `Contracts/`
+counterpart — it's the tree shape `TargetFolderCollector` returns and
+`FolderTreeSelector` navigates, not a service with a static API of its own.
+This mapping is exact and always current: when this doc and the actual
+folder contents ever disagree, the folder is authoritative — fix this doc.
 
 ## Reusable vs. command-specific — and how to add a new command
 
@@ -85,11 +94,14 @@ authoritative — fix this doc.
 |---|---|
 | `RootResolver` | Resolves `source-file-path` against the ancestor `root` folder; `Result<string>` failure with a plain message when it doesn't resolve inside one. |
 | `TemplatesResolver` | Given the resolved `root` path, resolves the sibling `templates` folder; `Result<string>` failure when missing. |
-| `BucketParentResolver` | Given `source-file-path` and the resolved `root` path, decides the bucket-creation target: `root` itself, or the bucket `source-file-path` already lives in. |
+| `BucketParentResolver` | Given `source-file-path` and the resolved `root` path, computes the *default* bucket-creation target — `root` itself, or the bucket `source-file-path` already lives in — preselected in the target-folder picker (`FolderTreeSelector`) but overridable by the user. |
 | `DefaultBucketNameGenerator` | Computes a `new-bucket-NN`-style default name, skipping numbers already taken by a sibling folder. |
+| `TargetFolderCollector` | Recursively builds a `FolderNode` tree of every folder under `root` (root itself included, `RelativePath` `"."`), each node's children sorted alphabetically — the tree `FolderTreeSelector` navigates as the target-folder picker's choices. An optional `excludeFolderNames` set (case-insensitive; `create-new-bucket` passes `.vs`/`ref`) skips a matching folder entirely — neither listed nor recursed into. A folder that can't be listed (access denied, or removed mid-scan) is treated as childless rather than failing the whole scan. |
 | `ConsoleKeyReader` | Reads the menu-selection key — an intercepted keypress interactively, or a single redirected character (with its trailing `\r`/`\n` consumed) non-interactively. |
 | `MenuDispatcher` | Pure key → `MenuCommand` resolution; ESC always resolves to `null`. |
 | `LineEditor` | A reusable single-line interactive prompt (default value, cursor movement, Enter confirms, Escape cancels), with a redirected-input fallback (a plain line, cancelling on a leading Escape byte). Use this for **any** future command that needs to ask the user for a short text value — don't write a bespoke prompt loop. |
+| `StringSelector` | A reusable arrow-key list picker (Up/Down navigates, Enter confirms, Escape cancels), with an optional preselected entry and a redirected-input fallback (a piped line matching a 1-based index or an exact item; an empty line accepts the preselected entry). Use this for **any** future command that needs to ask the user to pick one of several known, *flat* strings — don't write a bespoke picker loop. |
+| `FolderTreeSelector` | A reusable arrow-key **tree** picker over a `FolderNode` (Up/Down navigates the current level — a synthetic "." entry selects that level's own folder — Right expands into a subfolder, Left collapses back up, a letter key jumps to the next matching sibling, Enter confirms whichever entry is highlighted, Escape cancels), with an optional preselected root-relative path (every ancestor level pre-expanded), an optional `maxVisibleRows` (default 15) before the list scrolls, and a redirected-input fallback (a piped line matching a 1-based index or an exact root-relative path in depth-first order; an empty line accepts the preselected path). This is `create-new-bucket`'s target-folder picker — use it for **any** future command that needs to ask the user to pick a folder from a tree that can get deep/wide enough that a flat `StringSelector` list stops being practicable. |
 
 **Command-specific (one class per command, under `Commands/` + its own
 `Contracts/I*Command.cs`):** everything a command alone needs — its own
@@ -187,8 +199,9 @@ never re-derive these from the ADRs.)
   where undetected misbehaviour is realistically possible (e.g. empty
   arguments, an unrecognized menu key, ESC cancelling with no side effect,
   a bucket name that already exists, a missing template file).
-- **Interactive console I/O is not unit-tested** — `LineEditor`'s and
-  `ConsoleKeyReader`'s fully interactive paths are console-I/O-bound and not
-  practically unit-testable; they are verified manually against the built
-  exe instead (piped input for the redirected-fallback path, a real console
-  session for the interactive path).
+- **Interactive console I/O is not unit-tested** — `LineEditor`'s,
+  `ConsoleKeyReader`'s, `StringSelector`'s, and `FolderTreeSelector`'s fully
+  interactive paths are console-I/O-bound and not practically unit-testable;
+  they are verified manually against the built exe instead (piped input for
+  the redirected-fallback path, a real console session for the interactive
+  path).

@@ -9,10 +9,13 @@ namespace CKL.Apps.SecondBrainTool.Contracts;
 public interface ICreateNewBucketCommand
 {
     /// <summary>
-    /// Resolves where the new bucket belongs from <paramref name="sourceFilePath"/>, prompts
-    /// interactively for its name (defaulting to the next free <c>new-bucket-NN</c>), then
-    /// creates the folder and its <c>index.md</c>. Cancelling the name prompt (Escape) is a
-    /// no-op success, per the menu's cancel-with-no-side-effect convention.
+    /// Resolves the bucket-creation environment from <paramref name="sourceFilePath"/>, lets the
+    /// user pick the target folder (any folder under "root", including root itself; preselecting
+    /// the bucket <paramref name="sourceFilePath"/> already lives in, or root when it doesn't live
+    /// in one), prompts interactively for the new bucket's name (defaulting to the next free
+    /// <c>new-bucket-NN</c> under the chosen target), then creates the folder and its
+    /// <c>index.md</c>. Cancelling either prompt (Escape) is a no-op success, per the menu's
+    /// cancel-with-no-side-effect convention.
     /// </summary>
     static abstract Result Execute(string sourceFilePath, string currentLine, string selectedText);
 }

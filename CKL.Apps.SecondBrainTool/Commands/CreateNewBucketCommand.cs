@@ -13,10 +13,31 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
     private const string DatePlaceholder = "<YYYY-MM-DD>";
     private const string BucketNamePlaceholder = "<bucket-name>";
 
+    // Non-bucket housekeeping folders skipped by the target-folder picker — never valid bucket
+    // targets, so never worth showing/descending into (ported from the prior-art picker's own
+    // real-world usage, which excluded exactly these two for its "root").
+    private static readonly string[] ExcludedTargetFolderNames = [".vs", "ref"];
+
     // Never instantiated — the type only exists to carry the static, Result-native API below.
     private CreateNewBucketCommand()
     {
     }
+
+
+    //--------------
+
+
+
+
+
+
+
+
+
+
+
+
+    //--------------
 
     /// <inheritdoc />
     public static Result Execute(string sourceFilePath, string currentLine, string selectedText)
@@ -27,7 +48,14 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
             return environment.ToResult();
         }
 
-        var (parentFolderPath, templatesFolderPath) = environment.Value;
+        var (rootFolderPath, templatesFolderPath, defaultParentFolderPath) = environment.Value;
+        var parentFolderPath = SelectTargetFolder(rootFolderPath, defaultParentFolderPath);
+        if (parentFolderPath is null)
+        {
+            Console.WriteLine("Cancelled.");
+            return Result.Success;
+        }
+
         var defaultName = DefaultBucketNameGenerator.GenerateDefaultName(parentFolderPath);
         var (bucketName, cancelled) = LineEditor.ReadLine("New bucket name", defaultName);
         if (cancelled)
@@ -43,6 +71,27 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Lets the user pick the bucket-creation target from every folder under
+    /// <paramref name="rootFolderPath"/> (root itself included), preselecting
+    /// <paramref name="defaultParentFolderPath"/> — the folder <see cref="BucketParentResolver"/>
+    /// derived from <c>source-file-path</c>. Returns the absolute path of the chosen folder, or
+    /// <c>null</c> when the user cancels (Escape).
+    /// </summary>
+    private static string? SelectTargetFolder(string rootFolderPath, string defaultParentFolderPath)
+    {
+        var folderTree = TargetFolderCollector.CollectFolderTree(rootFolderPath, ExcludedTargetFolderNames);
+        var defaultTarget = Path.GetRelativePath(rootFolderPath, defaultParentFolderPath);
+
+        var selectedTarget = FolderTreeSelector.SelectFolder(folderTree, defaultTarget);
+        if (selectedTarget is null)
+        {
+            return null;
+        }
+
+        return selectedTarget == "." ? rootFolderPath : Path.Combine(rootFolderPath, selectedTarget);
     }
 
     /// <summary>
@@ -79,27 +128,27 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
         return Result.Success;
     }
 
-    private static Result<(string ParentFolderPath, string TemplatesFolderPath)> ResolveEnvironment(string sourceFilePath)
+    private static Result<(string RootFolderPath, string TemplatesFolderPath, string DefaultParentFolderPath)> ResolveEnvironment(string sourceFilePath)
     {
         var rootResult = RootResolver.Resolve(sourceFilePath);
         if (!rootResult.Succeeded)
         {
-            return rootResult.ToResult<(string ParentFolderPath, string TemplatesFolderPath)>();
+            return rootResult.ToResult<(string RootFolderPath, string TemplatesFolderPath, string DefaultParentFolderPath)>();
         }
 
         var templatesResult = TemplatesResolver.Resolve(rootResult.Value);
         if (!templatesResult.Succeeded)
         {
-            return templatesResult.ToResult<(string ParentFolderPath, string TemplatesFolderPath)>();
+            return templatesResult.ToResult<(string RootFolderPath, string TemplatesFolderPath, string DefaultParentFolderPath)>();
         }
 
         var parentResult = BucketParentResolver.Resolve(sourceFilePath, rootResult.Value);
         if (!parentResult.Succeeded)
         {
-            return parentResult.ToResult<(string ParentFolderPath, string TemplatesFolderPath)>();
+            return parentResult.ToResult<(string RootFolderPath, string TemplatesFolderPath, string DefaultParentFolderPath)>();
         }
 
-        return (parentResult.Value, templatesResult.Value);
+        return (rootResult.Value, templatesResult.Value, parentResult.Value);
     }
 
     private static string BuildIndexContent(string templateContent, string bucketName) =>

@@ -9,6 +9,11 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        // Enables the tree-glyph/emoji rendering FolderTreeSelector's interactive picker uses
+        // (mirroring its prior art's Program.cs); harmless when redirected — the encoded bytes
+        // just flow through the pipe instead of a real console.
+        Console.OutputEncoding = System.Text.Encoding.UTF8;
+
         var sourceFilePath = args.Length > 0 ? args[0] : "";
         var currentLine = args.Length > 1 ? args[1] : "";
         var selectedText = args.Length > 2 ? args[2] : "";
