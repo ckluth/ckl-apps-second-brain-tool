@@ -32,7 +32,8 @@ authoritative, ID-tracked requirement list.
   `root`. Its absence is likewise a startup error, checked before any
   command runs.
 - **The bucket concept.** Every subfolder under `root` is a **bucket**;
-  buckets nest to any depth; every bucket must contain an `index.md`.
+  buckets nest to any depth; every bucket must contain an `_index.md` and a
+  `_main.md`.
 - **The numbered-menu dispatch mechanism.** On launch (once both startup
   validations pass), the tool prints a numbered menu of available commands.
   A single digit keypress dispatches to the matching command; ESC cancels
@@ -43,6 +44,13 @@ authoritative, ID-tracked requirement list.
 - **Errors as values everywhere.** Every fallible step (startup validation,
   every command) reports its outcome via `Result`/`Result<TValue>` from
   `CKL.Libs.ResultPattern`. Nothing throws across a command boundary.
+- **The back-link concept.** After `create-new-bucket` creates a bucket, it
+  builds a markdown link to the new bucket's `_main.md` (relative to
+  `source-file-path`, walking back up to and through `root`), inserts that
+  link into `source-file-path` at `currentLine`, and copies it to the
+  clipboard for pasting elsewhere. Copying to the clipboard is best-effort —
+  a clipboard failure is logged as a warning, not a command failure, since
+  the bucket and the in-file back-link have already been created by then.
 
 ## Structure
 
@@ -58,6 +66,7 @@ CKL.Apps.SecondBrainTool/
     DefaultBucketNameGenerator.cs
     TargetFolderCollector.cs
     FolderNode.cs
+    ClipboardHelper.cs
   Menu/                    reusable dispatch/console-I-O plumbing (see below)
     ConsoleKeyReader.cs
     MenuDispatcher.cs
@@ -97,6 +106,7 @@ folder contents ever disagree, the folder is authoritative — fix this doc.
 | `BucketParentResolver` | Given `source-file-path` and the resolved `root` path, computes the *default* bucket-creation target — `root` itself, or the bucket `source-file-path` already lives in — preselected in the target-folder picker (`FolderTreeSelector`) but overridable by the user. |
 | `DefaultBucketNameGenerator` | Computes a `new-bucket-NN`-style default name, skipping numbers already taken by a sibling folder. |
 | `TargetFolderCollector` | Recursively builds a `FolderNode` tree of every folder under `root` (root itself included, `RelativePath` `"."`), each node's children sorted alphabetically — the tree `FolderTreeSelector` navigates as the target-folder picker's choices. An optional `excludeFolderNames` set (case-insensitive; `create-new-bucket` passes `.vs`/`ref`) skips a matching folder entirely — neither listed nor recursed into. A folder that can't be listed (access denied, or removed mid-scan) is treated as childless rather than failing the whole scan. |
+| `ClipboardHelper` | Puts plain text on the Windows clipboard via the Win32 clipboard API (`user32`/`kernel32` P/Invoke); `Result` failure — never throws — when the clipboard can't be opened or populated. |
 | `ConsoleKeyReader` | Reads the menu-selection key — an intercepted keypress interactively, or a single redirected character (with its trailing `\r`/`\n` consumed) non-interactively. |
 | `MenuDispatcher` | Pure key → `MenuCommand` resolution; ESC always resolves to `null`. |
 | `LineEditor` | A reusable single-line interactive prompt (default value, cursor movement, Enter confirms, Escape cancels), with a redirected-input fallback (a plain line, cancelling on a leading Escape byte). Use this for **any** future command that needs to ask the user for a short text value — don't write a bespoke prompt loop. |
@@ -106,9 +116,16 @@ folder contents ever disagree, the folder is authoritative — fix this doc.
 **Command-specific (one class per command, under `Commands/` + its own
 `Contracts/I*Command.cs`):** everything a command alone needs — its own
 orchestration of the reusable pieces above, plus any logic genuinely unique
-to what it does (e.g. `CreateNewBucketCommand`'s template-copy and
-placeholder-replacement logic has no other consumer, so it lives entirely
-inside `CreateNewBucketCommand`, not under `Environment/`).
+to what it does (e.g. `CreateNewBucketCommand`'s template-copy,
+placeholder-replacement, and back-link-building logic has no other
+consumer, so it lives entirely inside `CreateNewBucketCommand`, not under
+`Environment/`). Concretely, `CreateNewBucketCommand` creates the bucket's
+`_index.md` from `templates\index.template.md` and its `_main.md` from
+`templates\main.template.md`, replacing the `<YYYY-MM-DD>`, `<bucket-name>`,
+and `bucket-path:` placeholders in each; it then builds a back-link to the
+new bucket's `_main.md`, inserts it into `source-file-path` at
+`currentLine`, and copies it to the clipboard via `ClipboardHelper` (see
+`CreateNewBucketCommand.CreateBucket`/`CreateBackLink`).
 
 **Recipe — adding a new command:**
 

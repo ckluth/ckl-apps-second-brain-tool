@@ -26,22 +26,6 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
     {
     }
 
-
-    //--------------
-
-
-
-
-
-
-
-
-
-
-
-
-    //--------------
-
     /// <inheritdoc />
     public static Result Execute(string sourceFilePath, string currentLine, string selectedText)
     {
@@ -58,8 +42,6 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
             Console.WriteLine("Cancelled.");
             return Result.Success;
         }
-
-
 
         var defaultName = DefaultBucketNameGenerator.GenerateDefaultName(parentFolderPath);
         var (bucketName, cancelled) = LineEditor.ReadLine("New bucket name", defaultName);
@@ -103,13 +85,9 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
         var bucketPath = Path.Combine(parentFolderPath, bucketName);
         var mainFilePath = Path.Combine(bucketPath, MainFileName);
         result = CreateBackLink(sourceFilePath, mainFilePath, bucketName, int.Parse(currentLine));
-        
+
         return result;
     }
-
-
-
-
 
     /// <summary>
     /// Lets the user pick the bucket-creation target from every folder under
@@ -134,10 +112,11 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
 
     /// <summary>
     /// Creates the bucket folder <paramref name="bucketName"/> under
-    /// <paramref name="parentFolderPath"/> and its <c>index.md</c>, copied from
-    /// <c>templates\index.template.md</c> with the date and bucket-name placeholders replaced.
-    /// Exposed as its own method (beyond the command's <see cref="Execute"/> contract) so this
-    /// core logic is directly unit-testable without going through the interactive name prompt.
+    /// <paramref name="parentFolderPath"/> and its <c>_index.md</c> and <c>_main.md</c>, copied
+    /// from <c>templates\index.template.md</c> and <c>templates\main.template.md</c> with the
+    /// date, bucket-name, and bucket-path placeholders replaced. Exposed as its own method
+    /// (beyond the command's <see cref="Execute"/> contract) so this core logic is directly
+    /// unit-testable without going through the interactive name prompt.
     /// </summary>
     public static Result CreateBucket(string parentFolderPath, string templatesFolderPath, string bucketName)
     {
@@ -152,32 +131,32 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
             return Result.Fail($"A bucket named '{bucketName}' already exists.");
         }
 
-        // create _index.md
         var templateFilePathIndex = Path.Combine(templatesFolderPath, IndexTemplateFileName);
         if (!File.Exists(templateFilePathIndex))
         {
             return Result.Fail($"Template file '{IndexTemplateFileName}' not found in '{templatesFolderPath}'.");
         }
-        var indexContent = BuildIndexContent(File.ReadAllText(templateFilePathIndex), bucketName, bucketPath);
+        var indexContent = BuildContent(File.ReadAllText(templateFilePathIndex), bucketName, bucketPath);
         Directory.CreateDirectory(bucketPath);
         File.WriteAllText(Path.Combine(bucketPath, IndexFileName), indexContent);
 
-
-        // create _main.md
         var templateFilePathMain = Path.Combine(templatesFolderPath, MainTemplateFileName);
         if (!File.Exists(templateFilePathMain))
         {
             return Result.Fail($"Template file '{MainTemplateFileName}' not found in '{templatesFolderPath}'.");
         }
-        var mainContent = BuildMainContent(File.ReadAllText(templateFilePathMain), bucketName, bucketPath);
-        Directory.CreateDirectory(bucketPath);
-        var mainFilePath = Path.Combine(bucketPath, MainFileName);
-        File.WriteAllText(mainFilePath, mainContent);
+        var mainContent = BuildContent(File.ReadAllText(templateFilePathMain), bucketName, bucketPath);
+        File.WriteAllText(Path.Combine(bucketPath, MainFileName), mainContent);
 
         return Result.Success;
     }
 
-    
+    /// <summary>
+    /// Builds the back-link markdown to the newly created bucket's <c>_main.md</c> (relative to
+    /// <paramref name="sourceFilePath"/>, walking back up to and through "root"), copies it to the
+    /// clipboard (best-effort — a clipboard failure is logged as a warning, not a command
+    /// failure), and inserts it into <paramref name="sourceFilePath"/> at <paramref name="lineNumber"/>.
+    /// </summary>
     public static Result CreateBackLink(string sourceFilePath, string mainFilePath, string bucketName, int lineNumber)
     {
         var path = Path.GetDirectoryName(mainFilePath)!;
@@ -186,7 +165,13 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
         path = CreatePathPrefix(sourceFilePath) + path;
         var lnk = $"[{bucketName}]({path})";
 
-        ClipboardHelper.SetText(lnk);
+        var clipboardResult = ClipboardHelper.SetText(lnk);
+        if (!clipboardResult.Succeeded)
+        {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine($"Warning: could not copy the back-link to the clipboard: {clipboardResult.ErrorMessage}");
+            Console.ResetColor();
+        }
 
         InsertLine(sourceFilePath, lnk, lineNumber);
 
@@ -206,7 +191,6 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
             File.WriteAllLines(filePath, lines);
         }
     }
-
 
     private static Result<(string RootFolderPath, string TemplatesFolderPath, string DefaultParentFolderPath)> ResolveEnvironment(string sourceFilePath)
     {
@@ -231,13 +215,7 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
         return (rootResult.Value, templatesResult.Value, parentResult.Value);
     }
 
-    private static string BuildIndexContent(string templateContent, string bucketName, string bucketPath) =>
-        templateContent
-            .Replace(DatePlaceholder, DateTime.Now.ToString("yyyy-MM-dd"))
-            .Replace(BucketNamePlaceholder, bucketName)
-            .Replace(BucketPathPlaceholder, $"{BucketPathPlaceholder} {bucketPath[(bucketPath.IndexOf(@"root\", StringComparison.Ordinal) + 5)..].Replace('\\', '/')}");
-
-    private static string BuildMainContent(string templateContent, string bucketName, string bucketPath) =>
+    private static string BuildContent(string templateContent, string bucketName, string bucketPath) =>
         templateContent
             .Replace(DatePlaceholder, DateTime.Now.ToString("yyyy-MM-dd"))
             .Replace(BucketNamePlaceholder, bucketName)
