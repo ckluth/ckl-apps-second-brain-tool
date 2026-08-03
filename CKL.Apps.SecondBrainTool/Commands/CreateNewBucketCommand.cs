@@ -8,10 +8,13 @@ namespace CKL.Apps.SecondBrainTool.Commands;
 /// <inheritdoc cref="ICreateNewBucketCommand" />
 public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
 {
-    private const string TemplateFileName = "index.template.md";
-    private const string IndexFileName = "index.md";
+    private const string IndexTemplateFileName = "index.template.md";
+    private const string IndexFileName = "_index.md";
+    private const string MainTemplateFileName = "main.template.md";
+    private const string MainFileName = "_main.md";
     private const string DatePlaceholder = "<YYYY-MM-DD>";
     private const string BucketNamePlaceholder = "<bucket-name>";
+    private const string BucketPathPlaceholder = "bucket-path:";
 
     // Non-bucket housekeeping folders skipped by the target-folder picker — never valid bucket
     // targets, so never worth showing/descending into (ported from the prior-art picker's own
@@ -56,6 +59,8 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
             return Result.Success;
         }
 
+
+
         var defaultName = DefaultBucketNameGenerator.GenerateDefaultName(parentFolderPath);
         var (bucketName, cancelled) = LineEditor.ReadLine("New bucket name", defaultName);
         if (cancelled)
@@ -64,14 +69,47 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
             return Result.Success;
         }
 
-        var result = CreateBucket(parentFolderPath, templatesFolderPath, bucketName);
-        if (result.Succeeded)
+        var idx = parentFolderPath.IndexOf("root", StringComparison.Ordinal) + 4;
+        var shortPath = parentFolderPath[idx..].Replace('\\', '/');
+
+        Console.Write("Create new bucket ");
+        Console.ForegroundColor = ConsoleColor.White;
+        Console.Write("[");
+        Console.ForegroundColor = ConsoleColor.Blue;
+        Console.Write($"{shortPath}/");
+        Console.ForegroundColor = ConsoleColor.Cyan;
+        Console.Write(bucketName);
+        Console.ForegroundColor = ConsoleColor.White;
+        Console.Write("]");
+        Console.ResetColor();
+        Console.Write("?");
+
+        var key = Console.ReadKey(true);
+        if (key.Key != ConsoleKey.Y && key.Key != ConsoleKey.Enter)
         {
-            Console.WriteLine($"Created bucket '{bucketName}'.");
+            Console.WriteLine("Cancelled.");
+            return Result.Success;
         }
 
+        var result = CreateBucket(parentFolderPath, templatesFolderPath, bucketName);
+        if (!result.Succeeded)
+        {
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine(result.ErrorMessage);
+            Console.ResetColor();
+            return result;
+        }
+
+        var bucketPath = Path.Combine(parentFolderPath, bucketName);
+        var mainFilePath = Path.Combine(bucketPath, MainFileName);
+        result = CreateBackLink(sourceFilePath, mainFilePath, bucketName, int.Parse(currentLine));
+        
         return result;
     }
+
+
+
+
 
     /// <summary>
     /// Lets the user pick the bucket-creation target from every folder under
@@ -114,19 +152,61 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
             return Result.Fail($"A bucket named '{bucketName}' already exists.");
         }
 
-        var templateFilePath = Path.Combine(templatesFolderPath, TemplateFileName);
-        if (!File.Exists(templateFilePath))
+        // create _index.md
+        var templateFilePathIndex = Path.Combine(templatesFolderPath, IndexTemplateFileName);
+        if (!File.Exists(templateFilePathIndex))
         {
-            return Result.Fail($"Template file '{TemplateFileName}' not found in '{templatesFolderPath}'.");
+            return Result.Fail($"Template file '{IndexTemplateFileName}' not found in '{templatesFolderPath}'.");
         }
-
-        var indexContent = BuildIndexContent(File.ReadAllText(templateFilePath), bucketName);
-
+        var indexContent = BuildIndexContent(File.ReadAllText(templateFilePathIndex), bucketName, bucketPath);
         Directory.CreateDirectory(bucketPath);
         File.WriteAllText(Path.Combine(bucketPath, IndexFileName), indexContent);
 
+
+        // create _main.md
+        var templateFilePathMain = Path.Combine(templatesFolderPath, MainTemplateFileName);
+        if (!File.Exists(templateFilePathMain))
+        {
+            return Result.Fail($"Template file '{MainTemplateFileName}' not found in '{templatesFolderPath}'.");
+        }
+        var mainContent = BuildMainContent(File.ReadAllText(templateFilePathMain), bucketName, bucketPath);
+        Directory.CreateDirectory(bucketPath);
+        var mainFilePath = Path.Combine(bucketPath, MainFileName);
+        File.WriteAllText(mainFilePath, mainContent);
+
         return Result.Success;
     }
+
+    
+    public static Result CreateBackLink(string sourceFilePath, string mainFilePath, string bucketName, int lineNumber)
+    {
+        var path = Path.GetDirectoryName(mainFilePath)!;
+        path = path[(path.IndexOf(@"root\", StringComparison.Ordinal) + 5)..].Replace('\\', '/');
+        path += $"/{Path.GetFileName(mainFilePath)}";
+        path = CreatePathPrefix(sourceFilePath) + path;
+        var lnk = $"[{bucketName}]({path})";
+
+        ClipboardHelper.SetText(lnk);
+
+        InsertLine(sourceFilePath, lnk, lineNumber);
+
+        return Result.Success;
+
+        static string CreatePathPrefix(string path)
+        {
+            var parts = path.Split('\\');
+            var level = parts.Length - Array.IndexOf(parts, "root") - 2;
+            return string.Concat(Enumerable.Repeat("../", level));
+        }
+
+        static void InsertLine(string filePath, string line, int lineNumber)
+        {
+            var lines = File.ReadAllLines(filePath).ToList();
+            lines.Insert(lineNumber - 1, line);
+            File.WriteAllLines(filePath, lines);
+        }
+    }
+
 
     private static Result<(string RootFolderPath, string TemplatesFolderPath, string DefaultParentFolderPath)> ResolveEnvironment(string sourceFilePath)
     {
@@ -151,8 +231,15 @@ public sealed class CreateNewBucketCommand : ICreateNewBucketCommand
         return (rootResult.Value, templatesResult.Value, parentResult.Value);
     }
 
-    private static string BuildIndexContent(string templateContent, string bucketName) =>
+    private static string BuildIndexContent(string templateContent, string bucketName, string bucketPath) =>
         templateContent
             .Replace(DatePlaceholder, DateTime.Now.ToString("yyyy-MM-dd"))
-            .Replace(BucketNamePlaceholder, bucketName);
+            .Replace(BucketNamePlaceholder, bucketName)
+            .Replace(BucketPathPlaceholder, $"{BucketPathPlaceholder} {bucketPath[(bucketPath.IndexOf(@"root\", StringComparison.Ordinal) + 5)..].Replace('\\', '/')}");
+
+    private static string BuildMainContent(string templateContent, string bucketName, string bucketPath) =>
+        templateContent
+            .Replace(DatePlaceholder, DateTime.Now.ToString("yyyy-MM-dd"))
+            .Replace(BucketNamePlaceholder, bucketName)
+            .Replace(BucketPathPlaceholder, $"{BucketPathPlaceholder} {bucketPath[(bucketPath.IndexOf(@"root\", StringComparison.Ordinal) + 5)..].Replace('\\', '/')}");
 }
